@@ -1,80 +1,61 @@
+"""Train one Q-learning agent. Run:  python train.py"""
+import os
+import random
 
 import numpy as np
-import matplotlib.pyplot as plt
 
-from environment import GridWorld
 from agent import QLearningAgent
+from environment import GridWorld
+
+# ---- Training configuration -------------------------------------------
+SEED = 42
+EPISODES = 5000
+ALPHA, GAMMA = 0.1, 0.99
+EPS_START, EPS_MIN, EPS_DECAY = 1.0, 0.05, 0.995   # decay applied once per episode
 
 
-env = GridWorld()
-
-agent = QLearningAgent(
-    rows=env.rows,
-    cols=env.cols,
-    actions=env.actions
-)
-
-agent.q_table = np.load("q_table.npy")
-agent.epsilon = 0.0
-
-
-# Generate the greedy route
-state = env.reset()
-route = [state]
-done = False
-
-while not done:
-    action = agent.choose_action(state)
-    next_state, reward, done = env.step(action)
-
-    state = next_state
-    route.append(state)
+def train_agent(env, agent, episodes):
+    """Run Q-learning. Returns per-episode total rewards and success flags."""
+    rewards, successes = [], []
+    for _ in range(episodes):
+        state, total, over = env.reset(), 0, False
+        terminated = False
+        while not over:
+            action = agent.choose_action(state)
+            next_state, reward, terminated, truncated = env.step(action)
+            agent.learn(state, action, reward, next_state, terminated)
+            state, total = next_state, total + reward
+            over = terminated or truncated
+        agent.decay_epsilon()
+        rewards.append(total)
+        successes.append(int(terminated))
+    return rewards, successes
 
 
-# Draw the grid
-grid = np.zeros((env.rows, env.cols))
+if __name__ == "__main__":
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 
-for row, col in env.obstacles:
-    grid[row, col] = -1
+    random.seed(SEED)
+    np.random.seed(SEED)
+    env = GridWorld()
+    agent = QLearningAgent(env.rows, env.cols, env.actions, ALPHA, GAMMA,
+                           EPS_START, EPS_MIN, EPS_DECAY, seed=SEED)
+    rewards, successes = train_agent(env, agent, EPISODES)
+    for i in range(500, EPISODES + 1, 500):
+        print(f"Episode {i}/{EPISODES} | recent success: "
+              f"{np.mean(successes[i-500:i]) * 100:.1f}%")
 
-plt.figure(figsize=(7, 7))
-plt.imshow(grid, cmap="Greys", origin="upper")
+    os.makedirs("results", exist_ok=True)
+    np.save("results/q_table.npy", agent.q_table)
 
-# Draw the learned route
-route_rows = [position[0] for position in route]
-route_cols = [position[1] for position in route]
-
-plt.plot(
-    route_cols,
-    route_rows,
-    marker="o",
-    linewidth=2,
-    markersize=8,
-    label="Learned route"
-)
-
-# Mark start and goal
-plt.scatter(0, 0, marker="s", s=180, label="Start")
-plt.scatter(4, 4, marker="*", s=300, label="Goal")
-
-# Label each cell
-for row in range(env.rows):
-    for col in range(env.cols):
-        if (row, col) in env.obstacles:
-            label = "X"
-        elif (row, col) == env.start:
-            label = "S"
-        elif (row, col) == env.goal:
-            label = "G"
-        else:
-            label = ""
-
-        plt.text(col, row, label, ha="center", va="center", fontsize=12)
-
-plt.xticks(range(env.cols))
-plt.yticks(range(env.rows))
-plt.grid(True)
-plt.title("Learned Q-Learning Route")
-plt.legend()
-plt.savefig("learned_route.png")
-plt.show()
+    plt.figure(figsize=(10, 5))
+    plt.plot(rewards, alpha=0.3, label="Episode reward")
+    w = 100
+    plt.plot(range(w - 1, len(rewards)), np.convolve(rewards, np.ones(w) / w, "valid"),
+             label=f"{w}-episode moving average")
+    plt.xlabel("Episode"); plt.ylabel("Total reward")
+    plt.title("Q-Learning Training Performance"); plt.legend(); plt.grid(True)
+    plt.savefig("results/training_plot.png", dpi=150)
+    print("Saved results/q_table.npy and results/training_plot.png")

@@ -1,98 +1,56 @@
+"""Greedy evaluation of a trained Q-table. Run:  python evaluate.py"""
+import random
 
 import numpy as np
 
-from environment import GridWorld
 from agent import QLearningAgent
+from environment import GridWorld
+
+EVAL_EPISODES = 100
 
 
-# Initialize environment
-env = GridWorld()
-
-# Initialize agent with the same configuration
-agent = QLearningAgent(
-    rows=env.rows,
-    cols=env.cols,
-    actions=env.actions,
-    alpha=0.1,
-    gamma=0.99
-)
-
-# Load the Q-table learned during training
-agent.q_table = np.load("q_table.npy")
-
-# Disable exploration
-agent.epsilon = 0.0
-
-# Evaluation configuration
-EVALUATION_EPISODES = 100
-
-successes = 0
-total_returns = []
-successful_steps = []
-
-best_route = []
-
-
-# Run evaluation episodes
-for episode in range(EVALUATION_EPISODES):
-
-    state = env.reset()
-    done = False
-
-    total_reward = 0
-    steps = 0
-    route = [state]
-
-    while not done:
-
-        action = agent.choose_action(state)
-
-        next_state, reward, done = env.step(action)
-
-        state = next_state
-        route.append(state)
-
-        total_reward += reward
-        steps += 1
-
-    total_returns.append(total_reward)
-
-    if state == env.goal:
-        successes += 1
-        successful_steps.append(steps)
-
-        if not best_route:
-            best_route = route
+def evaluate_policy(env, agent, episodes=EVAL_EPISODES, random_policy=False, seed=0):
+    """Return the three required metrics (+ counts). Greedy unless random_policy."""
+    rng = random.Random(seed)
+    returns, success_steps, best_route = [], [], None
+    for _ in range(episodes):
+        state, total, over = env.reset(), 0, False
+        terminated, route = False, [state]
+        while not over:
+            action = rng.choice(env.actions) if random_policy else agent.greedy_action(state)
+            state, reward, terminated, truncated = env.step(action)
+            total += reward
+            route.append(state)
+            over = terminated or truncated
+        returns.append(total)
+        if terminated:
+            success_steps.append(env.step_count)
+            best_route = best_route or route
+    return {
+        "success_rate": 100 * len(success_steps) / episodes,
+        "avg_return": float(np.mean(returns)),
+        "avg_steps": float(np.mean(success_steps)) if success_steps else float("nan"),
+        "n_success": len(success_steps),
+        "episodes": episodes,
+        "route": best_route,
+    }
 
 
-# Calculate evaluation metrics
-success_rate = (successes / EVALUATION_EPISODES) * 100
-
-average_return = np.mean(total_returns)
-
-if successful_steps:
-    average_successful_steps = np.mean(successful_steps)
-else:
-    average_successful_steps = 0
-
-
-# Display results
-print("\n===== EVALUATION RESULTS =====")
-
-print(f"Evaluation episodes: {EVALUATION_EPISODES}")
-print(f"Successful episodes: {successes}")
-print(f"Success rate: {success_rate:.2f}%")
-print(f"Average episode return: {average_return:.2f}")
-print(f"Average steps among successful episodes: {average_successful_steps:.2f}")
-
-
-# Display one successful route
-if best_route:
-    print("\n===== LEARNED ROUTE =====")
-
-    for position in best_route:
-        print(position, end=" -> ")
-
-    print("GOAL")
-else:
-    print("\nThe agent did not reach the goal in any evaluation episode.")
+if __name__ == "__main__":
+    env = GridWorld()
+    agent = QLearningAgent(env.rows, env.cols, env.actions)
+    agent.q_table = np.load("results/q_table.npy")
+    agent.epsilon = 0.0
+    m = evaluate_policy(env, agent)
+    steps = "n/a" if np.isnan(m["avg_steps"]) else f"{m['avg_steps']:.2f}"
+    print("\n===== EVALUATION RESULTS =====")
+    print(f"Evaluation episodes: {m['episodes']}")
+    print(f"Successful episodes: {m['n_success']}")
+    print(f"Success rate: {m['success_rate']:.2f}%")
+    print(f"Average episode return: {m['avg_return']:.2f}")
+    print(f"Average steps among successful episodes: {steps}")
+    if m["route"]:
+        print("\n===== LEARNED ROUTE =====")
+        print(" -> ".join(str(p) for p in m["route"]))
+    else:
+        print("\nThe agent did not reach the goal in any evaluation episode.")
