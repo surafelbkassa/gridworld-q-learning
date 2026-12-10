@@ -1,4 +1,3 @@
-"""GridWorld environment (deterministic)."""
 
 # Optional harder 8x8 maze used by experiments.py (S=(0,0), G=(7,7)).
 MAZE_8x8 = dict(

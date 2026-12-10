@@ -1,4 +1,3 @@
-"""Tabular Q-learning agent with epsilon-greedy exploration."""
 import random
 
 import numpy as np

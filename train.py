@@ -1,4 +1,3 @@
-"""Train one Q-learning agent. Run:  python train.py"""
 import os
 import random
 
